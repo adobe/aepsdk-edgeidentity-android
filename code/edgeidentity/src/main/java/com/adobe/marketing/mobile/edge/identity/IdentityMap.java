@@ -25,7 +25,7 @@ import java.util.Map;
  * Defines a map containing a set of end user identities, keyed on either namespace integration
  * code or the namespace ID of the identity. Within each namespace, the identity is unique.
  * The values of the map are an array, meaning that more than one identity of each namespace
- * may be carried.
+ * may be carried, except in the namespace of an identity marked as primary, which can hold only one identity.
  *
  * @see <a href="https://github.com/adobe/xdm/blob/master/docs/reference/context/identitymap.schema.md">IdentityMap Schema</a>
  */
