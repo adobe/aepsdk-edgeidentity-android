@@ -640,7 +640,10 @@ public class IdentityMapTests {
 		update.addItem(new IdentityItem("a@example.com", AuthenticatedState.AUTHENTICATED, true), "Email");
 		map.merge(update);
 
-		assertEquals(AuthenticatedState.AUTHENTICATED, map.getIdentityItemsForNamespace("Email").get(0).getAuthenticatedState());
+		assertEquals(
+			AuthenticatedState.AUTHENTICATED,
+			map.getIdentityItemsForNamespace("Email").get(0).getAuthenticatedState()
+		);
 	}
 
 	@Test
