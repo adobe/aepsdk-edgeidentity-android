@@ -14,6 +14,7 @@ package com.adobe.marketing.mobile.edge.identity;
 import static com.adobe.marketing.mobile.util.NodeConfig.Scope.Subtree;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.adobe.marketing.mobile.util.CollectionEqualCount;
@@ -522,6 +523,117 @@ public class IdentityMapTests {
 		assertEquals(new HashMap<>(), xdmMap.get(IdentityConstants.XDMKeys.IDENTITY_MAP));
 	}
 
+	// ========================================================================================
+	// primary identity guard
+	// ========================================================================================
+
+	@Test
+	public void testAddItem_secondIdentityInPrimaryNamespace_throwsAndKeepsExisting() {
+		IdentityMap map = new IdentityMap();
+		map.addItem(new IdentityItem("a@example.com", AuthenticatedState.AMBIGUOUS, true), "Email");
+
+		IllegalArgumentException error = assertThrows(
+			IllegalArgumentException.class,
+			() -> map.addItem(new IdentityItem("b@example.com", AuthenticatedState.AMBIGUOUS, false), "Email")
+		);
+
+		assertEquals(IdentityMap.MULTIPLE_PRIMARY_IDENTITIES_ERROR, error.getMessage());
+		List<IdentityItem> items = map.getIdentityItemsForNamespace("Email");
+		assertEquals(1, items.size());
+		assertEquals("a@example.com", items.get(0).getId());
+	}
+
+	@Test
+	public void testAddItem_primaryIdentityIntoNamespaceWithAnotherIdentity_throws() {
+		IdentityMap map = new IdentityMap();
+		map.addItem(new IdentityItem("a@example.com", AuthenticatedState.AMBIGUOUS, false), "Email");
+
+		assertThrows(
+			IllegalArgumentException.class,
+			() -> map.addItem(new IdentityItem("b@example.com", AuthenticatedState.AMBIGUOUS, true), "Email")
+		);
+
+		assertEquals(1, map.getIdentityItemsForNamespace("Email").size());
+	}
+
+	@Test
+	public void testAddItem_twoPrimaryIdentitiesInSameNamespace_throws() {
+		IdentityMap map = new IdentityMap();
+		map.addItem(new IdentityItem("a@example.com", AuthenticatedState.AMBIGUOUS, true), "Email");
+
+		assertThrows(
+			IllegalArgumentException.class,
+			() -> map.addItem(new IdentityItem("b@example.com", AuthenticatedState.AMBIGUOUS, true), "Email")
+		);
+	}
+
+	@Test
+	public void testAddItem_sameIdInPrimaryNamespace_replacesWithoutError() {
+		IdentityMap map = new IdentityMap();
+		map.addItem(new IdentityItem("a@example.com", AuthenticatedState.AMBIGUOUS, true), "Email");
+		map.addItem(new IdentityItem("A@example.com", AuthenticatedState.AUTHENTICATED, true), "Email");
+
+		List<IdentityItem> items = map.getIdentityItemsForNamespace("Email");
+		assertEquals(1, items.size());
+		assertEquals(AuthenticatedState.AUTHENTICATED, items.get(0).getAuthenticatedState());
+	}
+
+	@Test
+	public void testAddItem_primaryIdentitiesInDifferentNamespaces_allowed() {
+		IdentityMap map = new IdentityMap();
+		map.addItem(new IdentityItem("a@example.com", AuthenticatedState.AMBIGUOUS, true), "Email");
+		map.addItem(new IdentityItem("1234", AuthenticatedState.AMBIGUOUS, true), "ECID");
+
+		assertEquals(1, map.getIdentityItemsForNamespace("Email").size());
+		assertEquals(1, map.getIdentityItemsForNamespace("ECID").size());
+	}
+
+	@Test
+	public void testAddItem_manyIdentitiesInNamespaceWithoutPrimary_allowed() {
+		IdentityMap map = new IdentityMap();
+		map.addItem(new IdentityItem("a@example.com", AuthenticatedState.AMBIGUOUS, true), "Email");
+		map.addItem(new IdentityItem("1111", AuthenticatedState.AMBIGUOUS, false), "ECID");
+		map.addItem(new IdentityItem("2222", AuthenticatedState.AMBIGUOUS, false), "ECID");
+
+		assertEquals(2, map.getIdentityItemsForNamespace("ECID").size());
+	}
+
+	@Test
+	public void testMerge_conflictingIdentityIsSkippedWithoutError() {
+		IdentityMap map = new IdentityMap();
+		map.addItem(new IdentityItem("a@example.com", AuthenticatedState.AMBIGUOUS, true), "Email");
+
+		IdentityMap update = new IdentityMap();
+		update.addItem(new IdentityItem("b@example.com", AuthenticatedState.AMBIGUOUS, false), "Email");
+		update.addItem(new IdentityItem("1234", AuthenticatedState.AMBIGUOUS, false), "ECID");
+
+		map.merge(update);
+
+		List<IdentityItem> emails = map.getIdentityItemsForNamespace("Email");
+		assertEquals(1, emails.size());
+		assertEquals("a@example.com", emails.get(0).getId());
+		assertEquals(1, map.getIdentityItemsForNamespace("ECID").size());
+	}
+
+	@Test
+	public void testMerge_duplicatesInsideTheMergedMapKeepOnlyTheFirst() {
+		Map<String, Object> xdm = new HashMap<>();
+		Map<String, Object> identityMap = new HashMap<>();
+		List<Map<String, Object>> emails = new java.util.ArrayList<>();
+		emails.add(new IdentityItem("a@example.com", AuthenticatedState.AMBIGUOUS, true).toObjectMap());
+		emails.add(new IdentityItem("b@example.com", AuthenticatedState.AMBIGUOUS, true).toObjectMap());
+		identityMap.put("Email", emails);
+		xdm.put(IdentityConstants.XDMKeys.IDENTITY_MAP, identityMap);
+		IdentityMap update = IdentityMap.fromXDMMap(xdm);
+
+		IdentityMap map = new IdentityMap();
+		map.merge(update);
+
+		List<IdentityItem> items = map.getIdentityItemsForNamespace("Email");
+		assertEquals(1, items.size());
+		assertEquals("a@example.com", items.get(0).getId());
+	}
+
 	private Map<String, List<IdentityItem>> getCastedIdentityMap(final IdentityMap map) {
 		final Map<String, Object> xdmMap = map.asXDMMap(false);
 		return (Map<String, List<IdentityItem>>) xdmMap.get(IdentityConstants.XDMKeys.IDENTITY_MAP);
@@ -529,7 +641,7 @@ public class IdentityMapTests {
 
 	private IdentityMap buildSampleIdentityMap() {
 		// User Login Identity Items
-		IdentityItem email = new IdentityItem("john@doe", AuthenticatedState.AUTHENTICATED, true);
+		IdentityItem email = new IdentityItem("john@doe", AuthenticatedState.AUTHENTICATED, false);
 		IdentityItem userName = new IdentityItem("John Doe", AuthenticatedState.AUTHENTICATED, false);
 		IdentityItem accountType = new IdentityItem("Student", AuthenticatedState.AUTHENTICATED, false);
 

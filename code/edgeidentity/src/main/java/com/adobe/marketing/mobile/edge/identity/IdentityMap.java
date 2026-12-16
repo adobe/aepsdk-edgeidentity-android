@@ -33,6 +33,7 @@ import java.util.Map;
 public class IdentityMap {
 
 	private static final String LOG_SOURCE = "IdentityMap";
+	static final String MULTIPLE_PRIMARY_IDENTITIES_ERROR = "Multiple primary identities in payload";
 
 	private final Map<String, List<IdentityItem>> identityItems = new HashMap<>();
 
@@ -76,11 +77,28 @@ public class IdentityMap {
 	 * Add an identity item which is used to clearly distinguish entities that are interacting
 	 * with digital experiences.
 	 * An {@link IdentityItem} with an empty {@code id} is not allowed and is ignored.
+	 * <p>
+	 * The namespace of an identity marked as primary can hold only one identity. Adding a different
+	 * identity to such a namespace is rejected, the existing identity is kept and an
+	 * {@link IllegalArgumentException} is thrown. Replacing an identity that has the same {@code id}
+	 * is allowed.
 	 *
 	 * @param item      {@link IdentityItem} to be added to the given {@code namespace}; should not be null
 	 * @param namespace the namespace integration code or namespace ID of the identity; should not be null
+	 * @throws IllegalArgumentException if the namespace of a primary identity would hold more than one identity
 	 */
 	public void addItem(@NonNull final IdentityItem item, @NonNull final String namespace) {
+		if (hasPrimaryConflict(item, namespace)) {
+			Log.warning(
+				IdentityConstants.LOG_TAG,
+				LOG_SOURCE,
+				"%s. The identity was not added to namespace %s.",
+				MULTIPLE_PRIMARY_IDENTITIES_ERROR,
+				namespace
+			);
+			throw new IllegalArgumentException(MULTIPLE_PRIMARY_IDENTITIES_ERROR);
+		}
+
 		addItem(item, namespace, false);
 	}
 
@@ -198,7 +216,19 @@ public class IdentityMap {
 
 		for (final String namespace : map.identityItems.keySet()) {
 			for (IdentityItem identityItem : map.identityItems.get(namespace)) {
-				addItem(identityItem, namespace);
+				// merge runs on the extension thread, so a conflicting identity is skipped and logged, not thrown
+				if (hasPrimaryConflict(identityItem, namespace)) {
+					Log.warning(
+						IdentityConstants.LOG_TAG,
+						LOG_SOURCE,
+						"%s. The identity was not merged into namespace %s.",
+						MULTIPLE_PRIMARY_IDENTITIES_ERROR,
+						namespace
+					);
+					continue;
+				}
+
+				addItem(identityItem, namespace, false);
 			}
 		}
 	}
@@ -325,6 +355,33 @@ public class IdentityMap {
 	// ========================================================================================
 	// private methods
 	// ========================================================================================
+
+	/**
+	 * The namespace of an identity marked as primary is treated as the highest-priority namespace and can
+	 * hold only one identity. Returns true if adding {@code newItem} would put a second, different identity
+	 * in such a namespace. An identity with the same {@code id} replaces the existing one, so it is not a conflict.
+	 */
+	private boolean hasPrimaryConflict(final IdentityItem newItem, final String namespace) {
+		if (newItem == null || StringUtils.isNullOrEmpty(namespace) || StringUtils.isNullOrEmpty(newItem.getId())) {
+			return false;
+		}
+
+		final List<IdentityItem> existingItems = identityItems.get(namespace);
+
+		if (existingItems == null) {
+			return false;
+		}
+
+		boolean namespaceHasPrimary = newItem.isPrimary();
+		boolean hasDifferentItem = false;
+
+		for (final IdentityItem existingItem : existingItems) {
+			namespaceHasPrimary = namespaceHasPrimary || existingItem.isPrimary();
+			hasDifferentItem = hasDifferentItem || !existingItem.equals(newItem);
+		}
+
+		return namespaceHasPrimary && hasDifferentItem;
+	}
 
 	private void addItemToMap(final IdentityItem newItem, final String namespace, final boolean isFirstItem) {
 		if (StringUtils.isNullOrEmpty(newItem.getId())) {
