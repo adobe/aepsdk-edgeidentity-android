@@ -25,7 +25,7 @@ import java.util.Map;
  * Defines a map containing a set of end user identities, keyed on either namespace integration
  * code or the namespace ID of the identity. Within each namespace, the identity is unique.
  * The values of the map are an array, meaning that more than one identity of each namespace
- * may be carried.
+ * may be carried, except in the namespace of an identity marked as primary, which can hold only one identity.
  *
  * @see <a href="https://github.com/adobe/xdm/blob/master/docs/reference/context/identitymap.schema.md">IdentityMap Schema</a>
  */
@@ -33,6 +33,7 @@ import java.util.Map;
 public class IdentityMap {
 
 	private static final String LOG_SOURCE = "IdentityMap";
+	static final String MULTIPLE_PRIMARY_IDENTITIES_ERROR = "Multiple primary identities in payload";
 
 	private final Map<String, List<IdentityItem>> identityItems = new HashMap<>();
 
@@ -76,11 +77,28 @@ public class IdentityMap {
 	 * Add an identity item which is used to clearly distinguish entities that are interacting
 	 * with digital experiences.
 	 * An {@link IdentityItem} with an empty {@code id} is not allowed and is ignored.
+	 * <p>
+	 * The namespace of an identity marked as primary can hold only one identity. Adding a different
+	 * identity to such a namespace is rejected, the existing identity is kept and an
+	 * {@link IllegalArgumentException} is thrown. Replacing an identity that has the same {@code id}
+	 * is allowed. Namespaces reserved by the SDK (ECID, GAID, IDFA) are not checked.
 	 *
 	 * @param item      {@link IdentityItem} to be added to the given {@code namespace}; should not be null
 	 * @param namespace the namespace integration code or namespace ID of the identity; should not be null
+	 * @throws IllegalArgumentException if the namespace of a primary identity would hold more than one identity
 	 */
 	public void addItem(@NonNull final IdentityItem item, @NonNull final String namespace) {
+		if (hasPrimaryConflict(item, namespace)) {
+			Log.warning(
+				IdentityConstants.LOG_TAG,
+				LOG_SOURCE,
+				"%s. The identity was not added to namespace %s.",
+				MULTIPLE_PRIMARY_IDENTITIES_ERROR,
+				namespace
+			);
+			throw new IllegalArgumentException(MULTIPLE_PRIMARY_IDENTITIES_ERROR);
+		}
+
 		addItem(item, namespace, false);
 	}
 
@@ -198,7 +216,19 @@ public class IdentityMap {
 
 		for (final String namespace : map.identityItems.keySet()) {
 			for (IdentityItem identityItem : map.identityItems.get(namespace)) {
-				addItem(identityItem, namespace);
+				// merge runs on the extension thread, so a conflicting identity is skipped and logged, not thrown
+				if (hasPrimaryConflict(identityItem, namespace)) {
+					Log.warning(
+						IdentityConstants.LOG_TAG,
+						LOG_SOURCE,
+						"%s. The identity was not merged into namespace %s.",
+						MULTIPLE_PRIMARY_IDENTITIES_ERROR,
+						namespace
+					);
+					continue;
+				}
+
+				addItem(identityItem, namespace, false);
 			}
 		}
 	}
@@ -325,6 +355,67 @@ public class IdentityMap {
 	// ========================================================================================
 	// private methods
 	// ========================================================================================
+
+	/**
+	 * The namespace of an identity marked as primary is treated as the highest-priority namespace and can
+	 * hold only one identity. Returns true if adding {@code newItem} would put a second, different identity
+	 * in such a namespace. An identity with the same {@code id} replaces the existing one, so it is not a conflict.
+	 */
+	private boolean hasPrimaryConflict(final IdentityItem newItem, final String namespace) {
+		if (newItem == null || StringUtils.isNullOrEmpty(namespace) || StringUtils.isNullOrEmpty(newItem.getId())) {
+			return false;
+		}
+
+		if (isReservedNamespace(namespace)) {
+			return false;
+		}
+
+		final List<IdentityItem> existingItems = identityItems.get(namespace);
+
+		if (existingItems == null) {
+			return false;
+		}
+
+		int otherItems = 0;
+		boolean existingHasPrimary = false;
+
+		for (final IdentityItem existingItem : existingItems) {
+			existingHasPrimary = existingHasPrimary || existingItem.isPrimary();
+
+			if (!existingItem.equals(newItem)) {
+				otherItems++;
+			}
+		}
+
+		if (otherItems == 0) {
+			return false;
+		}
+
+		// Replacing an identity that is already in the namespace adds nothing, so it is allowed. This keeps
+		// identities stored before this check refreshable. The one exception is a replacement that newly
+		// makes a namespace primary while it holds other identities.
+		final boolean isReplacement = otherItems < existingItems.size();
+
+		if (isReplacement) {
+			return newItem.isPrimary() && !existingHasPrimary;
+		}
+
+		return newItem.isPrimary() || existingHasPrimary;
+	}
+
+	/**
+	 * Namespaces reserved by the SDK (ECID, GAID, IDFA) are device namespaces that the SDK manages, and they are
+	 * removed from identities set by the app. They never take part in the primary identity check.
+	 */
+	private static boolean isReservedNamespace(final String namespace) {
+		for (final String reservedNamespace : IdentityProperties.reservedNamespaces) {
+			if (reservedNamespace.equalsIgnoreCase(namespace)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
 
 	private void addItemToMap(final IdentityItem newItem, final String namespace, final boolean isFirstItem) {
 		if (StringUtils.isNullOrEmpty(newItem.getId())) {

@@ -103,6 +103,7 @@ public final class IdentityItem {
 	/**
 	 * Indicates if this identity is the preferred identity.
 	 * Is used as a hint to help systems better organize how identities are queried.
+	 * The namespace of a primary identity can hold only one identity in an {@link IdentityMap}.
 	 *
 	 * @return true if this item is primary, false otherwise
 	 */
