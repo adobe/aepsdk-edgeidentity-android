@@ -421,7 +421,7 @@ Identity.updateIdentities(identityMap)
 
 Defines a map containing a set of end user identities, keyed on either namespace integration code or the namespace ID of the identity. The values of the map are an array of [`IdentityItem`](#identityitem)s, meaning that more than one identity of each namespace may be carried. Each `IdentityItem` should have a valid, non-null and non-empty identifier, otherwise it will be ignored.
 
-The namespace of an `IdentityItem` that is marked as primary can hold only one identity. Adding a different identity to that namespace throws an `IllegalArgumentException` ("Multiple primary identities in payload") and the existing identity is kept. Adding an identity with the same identifier replaces the existing one. When identities are merged by [updateIdentities](#updateidentities), a conflicting identity is skipped and a warning is logged.
+The namespace of an `IdentityItem` that is marked as primary can hold only one identity. Adding a different identity to that namespace throws an `IllegalArgumentException` ("Multiple primary identities in payload") and the existing identity is kept. Adding an identity with the same identifier replaces the existing one. Namespaces reserved by the SDK (`ECID`, `GAID` and `IDFA`) are not checked. When identities are merged by [updateIdentities](#updateidentities), a conflicting identity is skipped and a warning is logged.
 
 The format of the `IdentityMap` class is defined by the [XDM Identity Map Schema](https://github.com/adobe/xdm/blob/master/docs/reference/mixins/shared/identitymap.schema.md).
 

@@ -599,6 +599,28 @@ public class IdentityMapTests {
 	}
 
 	@Test
+	public void testAddItem_reservedNamespaceWithPrimary_allowsSecondIdentity() {
+		IdentityMap map = new IdentityMap();
+		map.addItem(new IdentityItem("1111", AuthenticatedState.AMBIGUOUS, true), "ECID");
+		map.addItem(new IdentityItem("2222", AuthenticatedState.AMBIGUOUS, false), "ECID");
+		map.addItem(new IdentityItem("a@example.com", AuthenticatedState.AMBIGUOUS, false), "Email");
+
+		assertEquals(2, map.getIdentityItemsForNamespace("ECID").size());
+		assertEquals(1, map.getIdentityItemsForNamespace("Email").size());
+	}
+
+	@Test
+	public void testAddItem_reservedNamespacesAreNotCheckedCaseInsensitive() {
+		for (String namespace : new String[] { "ECID", "ecid", "GAID", "IDFA", "idfa" }) {
+			IdentityMap map = new IdentityMap();
+			map.addItem(new IdentityItem("1111", AuthenticatedState.AMBIGUOUS, true), namespace);
+			map.addItem(new IdentityItem("2222", AuthenticatedState.AMBIGUOUS, true), namespace);
+
+			assertEquals(namespace, 2, map.getIdentityItemsForNamespace(namespace).size());
+		}
+	}
+
+	@Test
 	public void testMerge_conflictingIdentityIsSkippedWithoutError() {
 		IdentityMap map = new IdentityMap();
 		map.addItem(new IdentityItem("a@example.com", AuthenticatedState.AMBIGUOUS, true), "Email");

@@ -81,7 +81,7 @@ public class IdentityMap {
 	 * The namespace of an identity marked as primary can hold only one identity. Adding a different
 	 * identity to such a namespace is rejected, the existing identity is kept and an
 	 * {@link IllegalArgumentException} is thrown. Replacing an identity that has the same {@code id}
-	 * is allowed.
+	 * is allowed. Namespaces reserved by the SDK (ECID, GAID, IDFA) are not checked.
 	 *
 	 * @param item      {@link IdentityItem} to be added to the given {@code namespace}; should not be null
 	 * @param namespace the namespace integration code or namespace ID of the identity; should not be null
@@ -366,6 +366,10 @@ public class IdentityMap {
 			return false;
 		}
 
+		if (isReservedNamespace(namespace)) {
+			return false;
+		}
+
 		final List<IdentityItem> existingItems = identityItems.get(namespace);
 
 		if (existingItems == null) {
@@ -381,6 +385,20 @@ public class IdentityMap {
 		}
 
 		return namespaceHasPrimary && hasDifferentItem;
+	}
+
+	/**
+	 * Namespaces reserved by the SDK (ECID, GAID, IDFA) are device namespaces that the SDK manages, and they are
+	 * removed from identities set by the app. They never take part in the primary identity check.
+	 */
+	private static boolean isReservedNamespace(final String namespace) {
+		for (final String reservedNamespace : IdentityProperties.reservedNamespaces) {
+			if (reservedNamespace.equalsIgnoreCase(namespace)) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private void addItemToMap(final IdentityItem newItem, final String namespace, final boolean isFirstItem) {

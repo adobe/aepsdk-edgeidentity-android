@@ -23,7 +23,7 @@ import java.util.Map;
 class IdentityProperties {
 
 	private static final String LOG_SOURCE = "IdentityProperties";
-	private static final List<String> reservedNamespaces = Arrays.asList(
+	static final List<String> reservedNamespaces = Arrays.asList(
 		IdentityConstants.Namespaces.ECID,
 		IdentityConstants.Namespaces.GAID,
 		IdentityConstants.Namespaces.IDFA
