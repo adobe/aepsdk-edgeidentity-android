@@ -621,6 +621,51 @@ public class IdentityMapTests {
 	}
 
 	@Test
+	public void testAddItem_updatingExistingPrimaryInMapWithStoredDuplicates_isAllowed() {
+		// stored before the check existed: a primary email next to another email
+		IdentityMap map = buildMapWithoutCheck(true, false);
+
+		map.addItem(new IdentityItem("a@example.com", AuthenticatedState.AUTHENTICATED, true), "Email");
+
+		List<IdentityItem> items = map.getIdentityItemsForNamespace("Email");
+		assertEquals(2, items.size());
+		assertEquals(AuthenticatedState.AUTHENTICATED, items.get(0).getAuthenticatedState());
+	}
+
+	@Test
+	public void testMerge_updatingExistingPrimaryInMapWithStoredDuplicates_isNotSkipped() {
+		IdentityMap map = buildMapWithoutCheck(true, false);
+
+		IdentityMap update = new IdentityMap();
+		update.addItem(new IdentityItem("a@example.com", AuthenticatedState.AUTHENTICATED, true), "Email");
+		map.merge(update);
+
+		assertEquals(AuthenticatedState.AUTHENTICATED, map.getIdentityItemsForNamespace("Email").get(0).getAuthenticatedState());
+	}
+
+	@Test
+	public void testAddItem_replacementThatMakesNamespacePrimaryWithOtherIdentities_throws() {
+		// no primary yet, two identities
+		IdentityMap map = buildMapWithoutCheck(false, false);
+
+		assertThrows(
+			IllegalArgumentException.class,
+			() -> map.addItem(new IdentityItem("a@example.com", AuthenticatedState.AMBIGUOUS, true), "Email")
+		);
+	}
+
+	private IdentityMap buildMapWithoutCheck(final boolean firstPrimary, final boolean secondPrimary) {
+		Map<String, Object> xdm = new HashMap<>();
+		Map<String, Object> identityMap = new HashMap<>();
+		List<Map<String, Object>> emails = new java.util.ArrayList<>();
+		emails.add(new IdentityItem("a@example.com", AuthenticatedState.AMBIGUOUS, firstPrimary).toObjectMap());
+		emails.add(new IdentityItem("b@example.com", AuthenticatedState.AMBIGUOUS, secondPrimary).toObjectMap());
+		identityMap.put("Email", emails);
+		xdm.put(IdentityConstants.XDMKeys.IDENTITY_MAP, identityMap);
+		return IdentityMap.fromXDMMap(xdm);
+	}
+
+	@Test
 	public void testMerge_conflictingIdentityIsSkippedWithoutError() {
 		IdentityMap map = new IdentityMap();
 		map.addItem(new IdentityItem("a@example.com", AuthenticatedState.AMBIGUOUS, true), "Email");

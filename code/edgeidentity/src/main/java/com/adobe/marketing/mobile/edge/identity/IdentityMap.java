@@ -376,15 +376,31 @@ public class IdentityMap {
 			return false;
 		}
 
-		boolean namespaceHasPrimary = newItem.isPrimary();
-		boolean hasDifferentItem = false;
+		int otherItems = 0;
+		boolean existingHasPrimary = false;
 
 		for (final IdentityItem existingItem : existingItems) {
-			namespaceHasPrimary = namespaceHasPrimary || existingItem.isPrimary();
-			hasDifferentItem = hasDifferentItem || !existingItem.equals(newItem);
+			existingHasPrimary = existingHasPrimary || existingItem.isPrimary();
+
+			if (!existingItem.equals(newItem)) {
+				otherItems++;
+			}
 		}
 
-		return namespaceHasPrimary && hasDifferentItem;
+		if (otherItems == 0) {
+			return false;
+		}
+
+		// Replacing an identity that is already in the namespace adds nothing, so it is allowed. This keeps
+		// identities stored before this check refreshable. The one exception is a replacement that newly
+		// makes a namespace primary while it holds other identities.
+		final boolean isReplacement = otherItems < existingItems.size();
+
+		if (isReplacement) {
+			return newItem.isPrimary() && !existingHasPrimary;
+		}
+
+		return newItem.isPrimary() || existingHasPrimary;
 	}
 
 	/**
